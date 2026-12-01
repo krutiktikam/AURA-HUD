@@ -84,9 +84,12 @@ class VoicePipeline:
                         logger.info("Faster-Whisper model loaded successfully.")
                     except Exception as e:
                         self.stt_state = "failed"
-                        logger.error(f"Could not initialize Faster-Whisper model: {e}")
+                        logger.error(
+                            "Could not initialize Faster-Whisper model",
+                            extra={"error_type": type(e).__name__},
+                        )
                         raise STTUnavailableError(
-                            f"Could not initialize Faster-Whisper model: {e}"
+                            f"Could not initialize Faster-Whisper model: {type(e).__name__}"
                         ) from e
 
         return self.stt_model
@@ -146,8 +149,11 @@ class VoicePipeline:
             result = await loop.run_in_executor(None, _do_transcribe)
             return result or ""
         except Exception as e:
-            logger.error(f"Error transcribing audio with Faster-Whisper: {e}")
-            raise STTUnavailableError(f"Transcription failed: {e}") from e
+            logger.error(
+                "Error transcribing audio with Faster-Whisper",
+                extra={"error_type": type(e).__name__},
+            )
+            raise STTUnavailableError(f"Transcription failed: {type(e).__name__}") from e
 
     async def transcribe_stream(self, audio_chunk: bytes) -> str:
         """Stream raw 16kHz 16-bit Mono PCM audio chunks to Faster-Whisper."""
@@ -179,8 +185,11 @@ class VoicePipeline:
             result = await loop.run_in_executor(None, _do_stream_transcribe)
             return result or ""
         except Exception as e:
-            logger.error(f"Streaming transcription error: {e}")
-            raise STTUnavailableError(f"Streaming transcription failed: {e}") from e
+            logger.error(
+                "Streaming transcription error",
+                extra={"error_type": type(e).__name__},
+            )
+            raise STTUnavailableError(f"Streaming transcription failed: {type(e).__name__}") from e
 
 
 voice_pipeline = VoicePipeline()
