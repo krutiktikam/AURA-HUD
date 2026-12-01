@@ -56,6 +56,15 @@ _LOG_LEVELS = {
     "DEBUG": logging.DEBUG,
 }
 
+_DEFAULT_RECORD_FACTORY = logging.getLogRecordFactory()
+
+
+def _request_id_record_factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
+    record = _DEFAULT_RECORD_FACTORY(*args, **kwargs)
+    if not hasattr(record, "request_id"):
+        record.request_id = request_id_var.get()
+    return record
+
 
 class RedactFilter(logging.Filter):
     """Mask bearer tokens, 64-char hex secrets, and AURA_API_TOKEN values in log records."""
@@ -115,6 +124,8 @@ def configure_logging(level: str = "INFO") -> None:
     """Idempotently configure root logger with one JSON StreamHandler and RedactFilter."""
     level_name = level.strip().upper() if isinstance(level, str) else "INFO"
     resolved_level = _LOG_LEVELS.get(level_name, logging.INFO)
+
+    logging.setLogRecordFactory(_request_id_record_factory)
 
     root = logging.getLogger()
     for existing in list(root.handlers):
