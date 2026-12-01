@@ -90,7 +90,7 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
-                        log::info!("hotkey pressed");
+                        log::debug!("hotkey pressed");
                         if let Some(main_win) = app.get_webview_window("main") {
                             if let Ok(false) = main_win.is_focused() {
                                 let prev = island::capture_foreground();
@@ -205,7 +205,7 @@ pub fn run() {
                 api.prevent_close();
             }
             tauri::WindowEvent::Focused(focused) => {
-                log::info!("window focus changed: {}", focused);
+                log::debug!("window focus changed: {}", focused);
                 if !focused {
                     if let Some(state_mutex) =
                         window.app_handle().try_state::<std::sync::Mutex<island::IslandState>>()
