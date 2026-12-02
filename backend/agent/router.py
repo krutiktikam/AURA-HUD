@@ -92,15 +92,24 @@ async def query_agent(request: AgentQueryRequest, req: Request):
             options={"temperature": 0.3},
         )
     except httpx.ConnectError as e:
-        logger.error(f"Failed to connect to AI service: {e}")
+        logger.error(
+            "Failed to connect to AI service",
+            extra={"error_type": type(e).__name__},
+        )
         raise HTTPException(status_code=503, detail="AI service unavailable") from None
     except httpx.TimeoutException as e:
-        logger.error(f"AI service request timed out: {e}")
+        logger.error(
+            "AI service request timed out",
+            extra={"error_type": type(e).__name__},
+        )
         raise HTTPException(status_code=504, detail="AI service request timed out") from None
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"AI service error during generate: {e}")
+        logger.error(
+            "AI service error during generate",
+            extra={"error_type": type(e).__name__},
+        )
         raise HTTPException(status_code=500, detail="Internal server error") from None
 
     try:
@@ -116,7 +125,10 @@ async def query_agent(request: AgentQueryRequest, req: Request):
             metadata=parsed.get("metadata"),
         )
     except (json.JSONDecodeError, KeyError, ValueError, TypeError) as e:
-        logger.error(f"Failed to parse or validate Ollama response: {e}")
+        logger.error(
+            "Failed to parse or validate Ollama response",
+            extra={"error_type": type(e).__name__},
+        )
         raise HTTPException(
             status_code=502,
             detail="Invalid AI service response",

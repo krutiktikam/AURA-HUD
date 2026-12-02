@@ -14,9 +14,11 @@ else:
 # --- YOUR OTHER IMPORTS BELOW THIS LINE ---
 import json
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from typing import List, Literal, Mapping, Optional
+from uuid import uuid4
 
 import httpx
 import psutil
@@ -46,6 +48,7 @@ from backend.clipboard_store import (
     set_settings,
 )
 from backend.config import settings
+from backend.logging_setup import configure_logging, request_id_var
 from backend.security import (
     authenticate_websocket,
     get_allowed_origins,
@@ -55,8 +58,9 @@ from backend.security import (
 from backend.utils.ollama_client import OllamaClient
 from backend.voice_pipeline import STTUnavailableError, voice_pipeline
 
-logging.basicConfig(level=logging.INFO)
+configure_logging(settings.LOG_LEVEL)
 logger = logging.getLogger("MainServer")
+_VALID_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 
@@ -144,6 +148,45 @@ app.add_middleware(
     allowed_hosts=["127.0.0.1", "localhost"],
 
 )
+
+
+@app.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+    incoming = request.headers.get("x-request-id", "")
+    req_id = incoming if _VALID_REQUEST_ID_RE.fullmatch(incoming) else uuid4().hex
+    token = request_id_var.set(req_id)
+    start = time.perf_counter()
+    try:
+        try:
+            response = await call_next(request)
+        except Exception as err:
+            duration_ms = round((time.perf_counter() - start) * 1000.0, 1)
+            logger.error(
+                "HTTP request failed",
+                extra={
+                    "event": "request",
+                    "method": request.method,
+                    "path": request.url.path,
+                    "duration_ms": duration_ms,
+                    "error_type": type(err).__name__,
+                },
+            )
+            raise
+        duration_ms = round((time.perf_counter() - start) * 1000.0, 1)
+        response.headers["X-Request-ID"] = req_id
+        logger.info(
+            "HTTP request completed",
+            extra={
+                "event": "request",
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "duration_ms": duration_ms,
+            },
+        )
+        return response
+    finally:
+        request_id_var.reset(token)
 
 
 
@@ -251,9 +294,12 @@ async def get_system_telemetry():
 
     except Exception as err:
 
-        logger.error(f"Failed to get system telemetry: {err}")
+        logger.error(
+            "Failed to get system telemetry",
+            extra={"error_type": type(err).__name__},
+        )
 
-        raise HTTPException(status_code=500, detail=str(err)) from err
+        raise HTTPException(status_code=500, detail="Failed to get system telemetry") from err
 
 
 
@@ -418,11 +464,17 @@ async def _reply(websocket: WebSocket, prompt: str, ollama: Optional[OllamaClien
         stream = generate_agent_response_stream(prompt, ollama)
         first_token = await anext(stream, None)
     except httpx.TimeoutException as err:
-        logger.error(f"AI response timeout before first token: {err}")
+        logger.error(
+            "AI response timeout before first token",
+            extra={"error_type": type(err).__name__},
+        )
         await websocket.send_json({"event": "error", "code": "ai_timeout"})
         return
     except Exception as err:
-        logger.error(f"AI response stream error before first token: {err}")
+        logger.error(
+            "AI response stream error before first token",
+            extra={"error_type": type(err).__name__},
+        )
         await websocket.send_json({"event": "error", "code": "ai_service_unavailable"})
         return
 
@@ -447,7 +499,10 @@ async def _reply(websocket: WebSocket, prompt: str, ollama: Optional[OllamaClien
             "full_text": full_reply,
         })
     except Exception as err:
-        logger.error(f"AI response stream error after first token: {err}")
+        logger.error(
+            "AI response stream error after first token",
+            extra={"error_type": type(err).__name__},
+        )
         await websocket.send_json({
             "event": "error",
             "code": "ai_stream_interrupted",
@@ -460,6 +515,7 @@ async def websocket_stt_live(websocket: WebSocket):
     if not await authenticate_websocket(websocket):
         return
     await manager.connect_audio(websocket)
+    logger.info("WebSocket opened", extra={"event": "ws_open", "path": "/api/stt/live"})
 
     try:
         while True:
@@ -508,10 +564,15 @@ async def websocket_stt_live(websocket: WebSocket):
                     await websocket.send_json({"event": "error", "code": "bad_request"})
 
     except WebSocketDisconnect:
-        manager.disconnect_audio(websocket)
+        pass
     except Exception as e:
-        logger.error(f"WebSocket live STT error: {e}")
+        logger.error(
+            "WebSocket live STT error",
+            extra={"error_type": type(e).__name__},
+        )
+    finally:
         manager.disconnect_audio(websocket)
+        logger.info("WebSocket closed", extra={"event": "ws_close", "path": "/api/stt/live"})
 
 
 def reload_enabled(environ: Mapping[str, str] = os.environ) -> bool:
@@ -540,7 +601,14 @@ if __name__ == "__main__":
 
     if getattr(sys, "frozen", False):
 
-        uvicorn.run(app, host=settings.HOST, port=settings.PORT, reload=False, access_log=False)
+        uvicorn.run(
+            app,
+            host=settings.HOST,
+            port=settings.PORT,
+            reload=False,
+            access_log=False,
+            log_config=None,
+        )
 
     else:
 
@@ -552,5 +620,6 @@ if __name__ == "__main__":
             port=settings.PORT,
             reload=reload,
             access_log=False,
+            log_config=None,
         )
 

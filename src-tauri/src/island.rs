@@ -158,7 +158,7 @@ pub fn apply_island_mode(window: &tauri::WebviewWindow, expanded: bool) -> Resul
                 let prev = state.prev_foreground;
                 if let Some(h) = restore_target(island_focused, prev) {
                     restore_foreground(h);
-                    log::info!("restored focus to previous window");
+                    log::debug!("restored focus to previous window");
                 }
                 state.prev_foreground = None;
             }
@@ -175,7 +175,7 @@ pub fn apply_island_mode(window: &tauri::WebviewWindow, expanded: bool) -> Resul
 /// (fallback: current monitor), and on expand also shows and focuses the window.
 #[tauri::command]
 pub fn set_island_mode(app: tauri::AppHandle, expanded: bool) -> Result<(), String> {
-    log::info!("set_island_mode expanded={}", expanded);
+    log::debug!("set_island_mode expanded={}", expanded);
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "Main window not found".to_string())?;

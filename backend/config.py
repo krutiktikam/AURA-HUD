@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     HOST: str = "127.0.0.1"
     PORT: int = 8000
+    LOG_LEVEL: str = "INFO"
     
     # Audio Settings
     AUDIO_INPUT_DEVICE_INDEX: int = 0
