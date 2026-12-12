@@ -1,8 +1,11 @@
+import ipaddress
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import List, Optional
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Ensure default cache paths are local and not pointing to missing drive letters
@@ -21,6 +24,41 @@ def get_default_clipboard_db_path() -> Path:
         xdg_data = os.environ.get("XDG_DATA_HOME")
         base = Path(xdg_data) if xdg_data else Path.home() / ".local" / "share"
     return base / "AURA HUD" / "clipboard.db"
+
+
+_LOOPBACK_ERROR = "OLLAMA_BASE_URL must be a loopback address"
+
+
+def validate_loopback_url(url: str) -> str:
+    """Validate that a URL uses http/https on a loopback host with no credentials."""
+    if not isinstance(url, str):
+        raise ValueError(_LOOPBACK_ERROR)
+
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        _ = parsed.port
+    except ValueError:
+        raise ValueError(_LOOPBACK_ERROR) from None
+
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError(_LOOPBACK_ERROR)
+
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise ValueError(_LOOPBACK_ERROR)
+
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError(_LOOPBACK_ERROR)
+
+    if hostname != "localhost":
+        try:
+            addr = ipaddress.ip_address(hostname)
+        except ValueError:
+            raise ValueError(_LOOPBACK_ERROR) from None
+        if not addr.is_loopback:
+            raise ValueError(_LOOPBACK_ERROR)
+
+    return url
 
 
 class Settings(BaseSettings):
@@ -78,7 +116,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
+        hide_input_in_errors=True,
     )
+
+    @field_validator("OLLAMA_BASE_URL")
+    @classmethod
+    def _validate_ollama_base_url(cls, value: str) -> str:
+        return validate_loopback_url(value)
 
 settings = Settings()
