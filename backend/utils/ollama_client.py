@@ -6,7 +6,7 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 import httpx
 
-from backend.config import settings
+from backend.config import settings, validate_loopback_url
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,8 @@ class OllamaClient:
         sleep: Optional[Callable[[float], Any]] = None,
         clock: Optional[Callable[[], float]] = None,
     ):
-        self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
+        chosen_url = base_url if base_url is not None else settings.OLLAMA_BASE_URL
+        self.base_url = validate_loopback_url(chosen_url).rstrip("/")
         # Timeout and retry values are starting defaults, not tuned
         c_timeout = connect_timeout or timeout or settings.OLLAMA_CONNECT_TIMEOUT
         r_timeout = read_timeout or timeout or settings.OLLAMA_READ_TIMEOUT
