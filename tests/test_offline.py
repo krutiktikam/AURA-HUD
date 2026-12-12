@@ -1,3 +1,6 @@
+import socket
+
+import network_guard
 import pytest
 from pydantic import ValidationError
 
@@ -45,3 +48,10 @@ def test_ollama_client_rejects_non_loopback_base_url():
     with pytest.raises(ValueError) as exc_info:
         OllamaClient(base_url="http://example.com:11434")
     assert "example.com" not in str(exc_info.value)
+
+
+def test_guard_is_installed_and_records_blocked_attempts():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        with pytest.raises(network_guard.NetworkBlockedError):
+            sock.connect(("192.0.2.1", 80))
+    assert network_guard.consume_blocked() == ["192.0.2.1:80"]

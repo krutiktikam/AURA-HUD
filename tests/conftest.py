@@ -1,18 +1,35 @@
-from contextlib import contextmanager
-from pathlib import Path
-from typing import Any, Dict, List
+import os
 
-import httpx
-import pytest
-from fastapi.testclient import TestClient
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-from backend.clipboard_store import init_db
-from backend.config import settings
-from backend.main import app
-from backend.utils.ollama_client import OllamaClient
-from backend.voice_pipeline import STTUnavailableError
+import network_guard  # noqa: E402
+
+network_guard.install()
+
+from contextlib import contextmanager  # noqa: E402
+from pathlib import Path  # noqa: E402
+from typing import Any, Dict, List  # noqa: E402
+
+import httpx  # noqa: E402
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from backend.clipboard_store import init_db  # noqa: E402
+from backend.config import settings  # noqa: E402
+from backend.main import app  # noqa: E402
+from backend.utils.ollama_client import OllamaClient  # noqa: E402
+from backend.voice_pipeline import STTUnavailableError  # noqa: E402
 
 TEST_API_TOKEN = "test_aura_secret_token_at_least_32_chars_long"
+
+
+@pytest.fixture(autouse=True)
+def _guard_non_loopback_network():
+    network_guard.consume_blocked()
+    yield
+    blocked = network_guard.consume_blocked()
+    if blocked:
+        pytest.fail(f"non-loopback network attempts: {blocked}")
 
 
 class FakeVoicePipeline:
