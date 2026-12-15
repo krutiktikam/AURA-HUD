@@ -89,7 +89,10 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     OLLAMA_MODEL: str = "llama3.2:1b"
     # Timeout and retry values are starting defaults, not tuned
-    OLLAMA_CONNECT_TIMEOUT: float = 2.0
+    # Windows reports a refused connection to a closed loopback port after about 2 seconds,
+    # so a 2.0 second connect timeout turned refusals into 504s; the URL is validated as loopback,
+    # so a longer connect timeout has no cost.
+    OLLAMA_CONNECT_TIMEOUT: float = 5.0
     OLLAMA_READ_TIMEOUT: float = 60.0
     OLLAMA_HEALTH_TIMEOUT: float = 2.0
     OLLAMA_MAX_RETRIES: int = 2
