@@ -117,7 +117,7 @@ class OllamaClient:
                     continue
                 try:
                     data = json.loads(clean_line)
-                    if "response" in data:
+                    if data.get("response"):
                         yield data["response"]
                 except json.JSONDecodeError:
                     continue
