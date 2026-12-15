@@ -5,10 +5,17 @@ import time
 import httpx
 import network_guard
 import pytest
+from fake_ollama import fake_ollama  # noqa: F401
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend.config import Settings, validate_loopback_url
+from backend.main import app
 from backend.utils.ollama_client import OllamaClient
+
+
+async def _noop_sleep(_delay: float) -> None:
+    return None
 
 
 @pytest.mark.parametrize(
@@ -129,3 +136,161 @@ def test_loopback_connection_is_allowed_and_not_recorded():
             accepted.close()
     assert time.perf_counter() - t0 < 1.0
     assert network_guard.consume_blocked() == []
+
+
+async def test_health_state_ok_over_real_loopback_socket(fake_ollama):  # noqa: F811
+    ollama = OllamaClient(base_url=fake_ollama.base_url, sleep=_noop_sleep)
+    try:
+        assert await ollama.health_state() == "ok"
+    finally:
+        await ollama.close()
+
+
+async def test_generate_stream_over_real_loopback_socket_preserves_order(
+    fake_ollama,  # noqa: F811
+):
+    ollama = OllamaClient(base_url=fake_ollama.base_url, sleep=_noop_sleep)
+    try:
+        tokens = [token async for token in ollama.generate_stream("hi")]
+        assert tokens == ["Hel", "lo ", "there"]
+    finally:
+        await ollama.close()
+
+
+def test_agent_query_over_real_loopback_socket(
+    client: TestClient, fake_ollama  # noqa: F811
+):
+    prev_client = getattr(app.state, "ollama_client", None)
+    real_client = OllamaClient(base_url=fake_ollama.base_url, sleep=_noop_sleep)
+    app.state.ollama_client = real_client
+    try:
+        res = client.post("/api/agent/query", json={"prompt": "hi"})
+        assert res.status_code == 200
+        data = res.json()
+        assert data["intent"] == "GENERAL_CHAT"
+        assert data["response"] == "ok"
+    finally:
+        app.state.ollama_client = prev_client
+        asyncio.run(real_client.close())
+
+
+def test_api_health_over_real_loopback_socket(
+    client: TestClient, fake_ollama  # noqa: F811
+):
+    prev_client = getattr(app.state, "ollama_client", None)
+    real_client = OllamaClient(base_url=fake_ollama.base_url, sleep=_noop_sleep)
+    app.state.ollama_client = real_client
+    try:
+        res = client.get("/api/health")
+        assert res.status_code == 200
+        assert res.json()["ollama_state"] == "ok"
+    finally:
+        app.state.ollama_client = prev_client
+        asyncio.run(real_client.close())
+
+
+def test_websocket_chat_over_real_loopback_socket(
+    client: TestClient, fake_ollama  # noqa: F811
+):
+    prev_client = getattr(app.state, "ollama_client", None)
+    real_client = OllamaClient(base_url=fake_ollama.base_url, sleep=_noop_sleep)
+    app.state.ollama_client = real_client
+    try:
+        with client.websocket_connect("/api/stt/live") as websocket:
+            websocket.send_json({"type": "chat", "prompt": "hi"})
+            assert websocket.receive_json() == {"event": "ai_start"}
+            assert websocket.receive_json() == {"event": "ai_token", "token": "Hel"}
+            assert websocket.receive_json() == {"event": "ai_token", "token": "lo "}
+            assert websocket.receive_json() == {"event": "ai_token", "token": "there"}
+            assert websocket.receive_json() == {
+                "event": "ai_done",
+                "full_text": "Hello there",
+            }
+    finally:
+        app.state.ollama_client = prev_client
+        asyncio.run(real_client.close())
+
+
+def test_clipboard_flow_with_guard_active(client: TestClient):
+    add_res = client.post(
+        "/api/clipboard/add",
+        json={"content": "offline guard snippet"},
+    )
+    assert add_res.status_code == 200
+    assert add_res.json()["status"] == "saved"
+
+    search_res = client.get("/api/clipboard/search?q=offline")
+    assert search_res.status_code == 200
+    assert len(search_res.json()["results"]) == 1
+
+    hist_res = client.get("/api/clipboard/history")
+    assert hist_res.status_code == 200
+    assert len(hist_res.json()["history"]) == 1
+
+    clear_res = client.post("/api/clipboard/clear")
+    assert clear_res.status_code == 200
+    assert clear_res.json() == {"status": "cleared", "deleted": 1}
+    assert network_guard.consume_blocked() == []
+
+
+def test_ollama_down_maps_to_503_without_leaving_loopback(client: TestClient):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as closed_sock:
+        closed_sock.bind(("127.0.0.1", 0))
+        unused_port = closed_sock.getsockname()[1]
+
+    prev_client = getattr(app.state, "ollama_client", None)
+    down_client = OllamaClient(
+        base_url=f"http://127.0.0.1:{unused_port}",
+        sleep=_noop_sleep,
+    )
+    app.state.ollama_client = down_client
+    try:
+        res = client.post("/api/agent/query", json={"prompt": "hi"})
+        assert res.status_code == 503
+    finally:
+        app.state.ollama_client = prev_client
+        asyncio.run(down_client.close())
+
+
+async def test_all_fake_ollama_requests_stayed_on_loopback(fake_ollama):  # noqa: F811
+    ollama = OllamaClient(base_url=fake_ollama.base_url, sleep=_noop_sleep)
+    try:
+        assert await ollama.health_state() == "ok"
+        assert await ollama.generate("hi") != ""
+    finally:
+        await ollama.close()
+
+    reqs = fake_ollama.requests
+    assert len(reqs) > 0
+    assert all(client_ip == "127.0.0.1" for _, _, client_ip in reqs)
+    assert network_guard.consume_blocked() == []
+
+
+def test_stream_skips_empty_final_token(
+    client: TestClient, fake_ollama  # noqa: F811
+):
+    prev_client = getattr(app.state, "ollama_client", None)
+    real_client = OllamaClient(base_url=fake_ollama.base_url, sleep=_noop_sleep)
+
+    async def _collect() -> list[str]:
+        return [token async for token in real_client.generate_stream("hi")]
+
+    try:
+        tokens = asyncio.run(_collect())
+        assert tokens == ["Hel", "lo ", "there"]
+
+        app.state.ollama_client = real_client
+        with client.websocket_connect("/api/stt/live") as websocket:
+            websocket.send_json({"type": "chat", "prompt": "hi"})
+            events = []
+            while True:
+                evt = websocket.receive_json()
+                events.append(evt)
+                if evt["event"] in ("ai_done", "error"):
+                    break
+        ai_tokens = [e["token"] for e in events if e["event"] == "ai_token"]
+        assert ai_tokens == ["Hel", "lo ", "there"]
+        assert all(t != "" for t in ai_tokens)
+    finally:
+        app.state.ollama_client = prev_client
+        asyncio.run(real_client.close())
