@@ -70,7 +70,8 @@ def test_token() -> str:
 
 
 @pytest.fixture
-def temp_db(tmp_path: Path):
+def temp_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "CLIPBOARD_PAUSED_DEFAULT", False)
     db_file = tmp_path / "test_clipboard.db"
     settings.CLIPBOARD_DB_PATH = str(db_file)
     init_db(db_file)
