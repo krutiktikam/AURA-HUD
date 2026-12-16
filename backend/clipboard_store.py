@@ -54,7 +54,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
 def get_settings(db_path: Optional[Path] = None) -> Dict[str, Any]:
     """Return persisted clipboard privacy settings with default fallbacks."""
     path = db_path or get_db_path()
-    paused = False
+    paused = settings.CLIPBOARD_PAUSED_DEFAULT
     retention_days = settings.CLIPBOARD_RETENTION_DAYS
 
     if not path.exists():
