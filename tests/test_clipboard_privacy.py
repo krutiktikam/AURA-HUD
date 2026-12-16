@@ -307,3 +307,74 @@ def test_detect_category_prose_is_text(sample: str):
 )
 def test_detect_category_code_json_url(sample: str, expected: str):
     assert detect_category(sample) == expected
+
+
+def test_fresh_database_defaults_to_paused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "CLIPBOARD_PAUSED_DEFAULT", True)
+    res = client.get("/api/clipboard/settings")
+    assert res.status_code == 200
+    assert res.json()["paused"] is True
+
+    add_res = client.post("/api/clipboard/add", json={"content": "hello there"})
+    assert add_res.status_code == 200
+    assert add_res.json()["status"] == "paused"
+
+    hist_res = client.get("/api/clipboard/history")
+    assert hist_res.status_code == 200
+    assert hist_res.json()["history"] == []
+
+
+def test_explicit_resume_overrides_default_paused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "CLIPBOARD_PAUSED_DEFAULT", True)
+    settings_res = client.post("/api/clipboard/settings", json={"paused": False})
+    assert settings_res.status_code == 200
+    assert settings_res.json()["paused"] is False
+
+    add_res = client.post("/api/clipboard/add", json={"content": "opted in text"})
+    assert add_res.status_code == 200
+    assert add_res.json()["status"] == "saved"
+
+
+def test_explicit_pause_overrides_default_resumed(
+    client: TestClient, temp_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "CLIPBOARD_PAUSED_DEFAULT", False)
+    res = client.post("/api/clipboard/settings", json={"paused": True})
+    assert res.status_code == 200
+    assert res.json()["paused"] is True
+
+    conn = sqlite3.connect(temp_db)
+    try:
+        row = conn.execute(
+            "SELECT value FROM clipboard_settings WHERE key = 'paused';"
+        ).fetchone()
+        assert row == ("true",)
+    finally:
+        conn.close()
+
+    assert get_settings(db_path=temp_db)["paused"] is True
+
+
+def test_default_applies_when_settings_table_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(settings, "CLIPBOARD_PAUSED_DEFAULT", True)
+    legacy_db = tmp_path / "legacy_clipboard.db"
+    with sqlite3.connect(legacy_db) as conn:
+        conn.execute(
+            """
+            CREATE TABLE clipboard_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content TEXT NOT NULL,
+                category TEXT DEFAULT 'text',
+                timestamp REAL NOT NULL
+            );
+            """
+        )
+
+    result = get_settings(db_path=legacy_db)
+    assert result["paused"] is True
