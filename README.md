@@ -2,36 +2,61 @@
 
 # AURA HUD
 
-A Windows desktop AI assistant, built as an engineering project. A Tauri v2 (Rust) shell hosts a React UI, which talks to a local Python (FastAPI) backend. The backend uses a locally running Ollama model for chat and Faster-Whisper for speech-to-text.
+A Windows desktop AI assistant, built as an engineering project. A Tauri v2 (Rust) shell hosts a React UI shaped like a Dynamic Island. The UI talks to a local Python (FastAPI) backend, which uses a locally running Ollama model for chat. Faster-Whisper speech-to-text exists in the backend.
 
-**Status: work in progress.** See [Known limitations](#known-limitations) before relying on anything here.
+**Status: work in progress, not yet packaged.** Read [Known limitations](#known-limitations) before relying on anything here.
 
 ## What works today
 
-- Global hotkeys (`Ctrl+Shift+A`, `Ctrl+Shift+Space`) summon a frameless, always-on-top window positioned near the cursor and clamped to the screen edges. A tray icon provides summon, toggle and quit.
-- The Rust side reads the OS clipboard through `arboard` and exposes it to the UI.
-- The backend stores clipboard history in SQLite (WAL mode), with duplicate skipping and search.
-- Chat streams over a WebSocket (`/api/stt/live`): text prompts go to Ollama and tokens stream back. Audio chunks are transcribed with Faster-Whisper (model loaded lazily on first use), then sent to Ollama.
-- `POST /api/agent/query` asks the model for a structured JSON response containing an intent label (`CLIPBOARD_ACTION`, `KNOWLEDGE_QUERY`, `SYSTEM_DIAGNOSTIC`, `GENERAL_CHAT`). The label is returned to the caller. It does not trigger any tools yet.
-- `GET /api/system/telemetry` returns CPU, RAM and disk usage via `psutil`. The UI Stats tab displays it.
-- `GET /api/health` reports Ollama reachability and STT status.
-- Ollama failures map to HTTP 503 (unreachable), 504 (timeout) and 502 (unparseable model output). STT failures are reported to the client as an explicit error event.
+- **Dynamic Island UI.** A pill pinned to the top center of the primary monitor. It shows backend status (ready, degraded, restarting, failed). `Ctrl+Shift+A` or the tray icon expands it. `Esc` or the close button collapses it. It also collapses when you click another window. While collapsed it is click-through, and a manual collapse restores focus to the window you were in.
+- **Chat.** Prompts stream token by token over a WebSocket to Ollama.
+- **Clipboard.** When you expand the island, the current clipboard text is read, classified (text, code, JSON, URL) and offered as action chips (summarize, explain, and so on). History is stored in SQLite (WAL mode) with Pause, Clear, a retention window and a size cap.
+- **Stats.** CPU, RAM and disk usage from `psutil`.
+- **Controls.** An optional "Voice replies" toggle (off by default) that uses the browser's speech synthesis restricted to local voices, and a Quit button.
+- **Backend reliability.** A Rust supervisor starts the Python backend, waits for health, restarts it with exponential backoff, stops after a run of failed starts, refuses to start if port 8000 is taken, and uses a Windows Job Object so child processes die with the app (verified by hand in a dev build). `GET /api/health` reports Ollama, speech-to-text and database state.
 
 ## Architecture
 
 ```mermaid
 graph LR
-    UI[React UI in Tauri webview] -->|invoke| Rust[Tauri Rust core<br/>hotkeys, tray, arboard]
-    UI -->|HTTP + WebSocket 127.0.0.1:8000| API[FastAPI backend]
-    API --> Ollama[Ollama local server]
-    API --> STT[Faster-Whisper]
-    API --> DB[(SQLite WAL<br/>clipboard history)]
-    Rust -->|spawns| API
+    UI["React UI in Tauri webview"] -->|"invoke: token, clipboard read, window mode"| Rust["Tauri Rust core: hotkey, tray, supervisor"]
+    Rust -->|"spawns, restarts, Job Object"| API["FastAPI backend 127.0.0.1:8000"]
+    UI -->|"HTTP and WebSocket, bearer token"| API
+    API --> Ollama["Ollama on localhost"]
+    API --> STT["Faster-Whisper"]
+    API --> DB[("SQLite WAL: clipboard history")]
 ```
+
+## Security model
+
+The goal is that a web page open in your browser cannot read the local API.
+
+- The backend binds to `127.0.0.1`. The Rust host generates a random per-session token and passes it to the backend by environment variable.
+- Every HTTP route requires `Authorization: Bearer <token>`. WebSockets authenticate with a first message. Origin and Host headers are checked, CORS uses an allow-list, and API docs are disabled.
+- The webview has a restrictive Content Security Policy and minimal Tauri permissions.
+- A test fails if any route is left unauthenticated.
+- **Not defended:** other processes running as the same Windows user. Such a process could read the clipboard directly anyway.
+
+## Network behavior
+
+AURA's own processes (the desktop shell and the Python backend) connect only to loopback addresses in the tested flows.
+
+- The test suite blocks and records any non-loopback socket or DNS lookup, and a set of tests runs real traffic against a fake Ollama server on loopback.
+- `scripts/net_check.ps1` lists the sockets of the running app's process tree and flags non-loopback ones.
+- The backend refuses to start if `OLLAMA_BASE_URL` is not a loopback address.
+- **Limits:** the Microsoft WebView2 runtime that hosts the UI is not AURA's code. In one 45-second run it made outbound HTTPS connections to Microsoft addresses, and I did not inspect their contents. Ollama is a separate application. The Whisper model is downloaded once on first use.
+
+## Privacy
+
+- Clipboard text is only read when the island is expanded. There is no background polling.
+- History is stored in plaintext in `%LOCALAPPDATA%\AURA HUD\clipboard.db`, protected only by your Windows user profile. There is no encryption at rest.
+- Pause stops saving. Clear deletes rows and scrubs the freed space, and tests confirm the text is absent from the database and write-ahead log files. This cannot guarantee removal from SSD remnants, backups or Windows file history.
+- Defaults (starting values, not tuned): entries older than 30 days are deleted, and text over 10,000 characters is skipped, not truncated.
+- Logs are structured JSON with a request ID per request. Tests assert that clipboard text, query strings and tokens never reach the logs.
 
 ## Development setup
 
-Prerequisites: Python 3.13, Node.js, Rust toolchain, [Ollama](https://ollama.com).
+Prerequisites: Windows, Python 3.13, Node.js, Rust toolchain, [Ollama](https://ollama.com).
 
 ```powershell
 python -m venv venv
@@ -39,37 +64,34 @@ python -m venv venv
 pip install -r requirements.txt -r requirements-dev.txt
 ollama pull llama3.2:1b
 
-# backend
-python backend/main.py
-
-# UI
-cd ui
-npm install
-npm run dev
+npm install            # repo root (Tauri CLI)
+cd ui; npm install; cd ..
+cargo tauri dev        # starts the UI dev server and the app; the supervisor starts the backend
 ```
 
-Configuration comes from environment variables or a `.env` file (see `.env.example`). Ollama's default URL is `http://127.0.0.1:11434`. Speech-to-text needs the Whisper model files, which Faster-Whisper downloads on first use unless they are already cached.
-
-Running the full desktop shell (`cargo tauri dev`) and building an installer are not documented yet.
+Configuration comes from environment variables or a `.env` file (see `.env.example`). In debug builds the supervisor looks for `venv\Scripts\python.exe`.
 
 ## Tests
 
 ```powershell
 ruff check .
 pytest -q
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-The backend tests mock Ollama at the HTTP transport layer (`httpx.MockTransport`), so the real request and stream-parsing code runs without a model. Speech-to-text is faked in the WebSocket tests. A real `tiny.en` test exists but is skipped by default (`pytest -m stt`). The Rust crate currently has no tests; CI runs `cargo clippy` and a build check. CI runs on every pull request.
+CI runs lint, backend tests, the UI build, `cargo clippy` and `cargo test` on every pull request. Backend tests mock Ollama at the HTTP transport layer and also run against a fake Ollama server over real loopback sockets. Speech-to-text is faked in most tests, and a real `tiny.en` test is skipped by default (`pytest -m stt`).
 
 ## Known limitations
 
-- **No authentication on the local API.** The backend binds to `127.0.0.1` but has no token, and CORS is still permissive. Hardening is planned next.
-- **The backend sidecar is not supervised.** It is not restarted on crash and may be orphaned when the app quits.
-- **No packaged installer or release yet.** The PyInstaller recipe (`aura-backend.spec`) has not been verified end to end.
-- **"Offline" is not yet verified.** The design runs models locally, but there is no network-blocked test yet, and Whisper weights download on first run.
-- **No text-to-speech.** An earlier placeholder was removed.
-- **No performance measurements yet.** A reproducible benchmark (memory, startup, STT latency, end-to-end latency) is planned, and numbers will be added only once measured.
-- **Frontend dev-dependency advisories.** `npm audit` reports advisories in build tooling (Vite/esbuild and related). These affect the dev toolchain, not the built UI, but they are unresolved.
+- **Not packaged.** There is no installer or release yet. The PyInstaller recipe (`aura-backend.spec`) is not verified end to end.
+- **Ollama is separate.** It must be installed and running, with the model pulled.
+- **Voice input is not in the UI yet.** The backend supports streaming speech-to-text, but the Island has no microphone control. Speech input would use the Windows default input device.
+- **Clipboard capture is on by default.** An opt-in default is planned.
+- **The model is small.** The default 1B model can state invented facts and ignores length instructions. Replies are stateless, with no conversation memory. The intent label returned by `/api/agent/query` does not trigger any tools.
+- **Fixed port and hotkey.** Port 8000 and `Ctrl+Shift+A` are not configurable.
+- **Windows only.**
+- **No performance measurements yet.** A reproducible benchmark (memory, startup, speech-to-text latency, end-to-end latency) is planned, and numbers will be added only once measured.
+- **Frontend dev-dependency advisories.** `npm audit` reports advisories in build tooling (Vite and esbuild). They affect the dev toolchain, not the built UI, but they are unresolved.
 
 ## License
 
