@@ -15,3 +15,5 @@ src-tauri/gen/
 *.exe
 tests/test_report.json
 .DS_Store
+
+.agent/
