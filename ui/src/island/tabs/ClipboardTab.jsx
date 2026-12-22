@@ -227,22 +227,22 @@ export default function ClipboardTab({
           <button
             type="button"
             role="switch"
-            aria-checked={paused}
-            aria-label="Pause capture"
+            aria-checked={!paused}
+            aria-label="Save clipboard history"
             disabled={isUpdatingPause}
             onClick={handleTogglePause}
             className={`min-h-[44px] px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center space-x-2 shrink-0 ${
-              paused
+              !paused
                 ? 'bg-white/10 text-[#a3e635]'
                 : 'text-[#9aa3ad] hover:text-[#e8ecef] hover:bg-white/5'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full inline-block ${
-                paused ? 'bg-[#a3e635]' : 'bg-[#9aa3ad]'
+                !paused ? 'bg-[#a3e635]' : 'bg-[#9aa3ad]'
               }`}
             />
-            <span>Pause capture</span>
+            <span>Save clipboard history</span>
           </button>
 
           {retentionDays !== null && (
