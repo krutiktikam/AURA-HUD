@@ -4,7 +4,7 @@ import { apiFetch } from '../../api';
 import { desktopAPI } from '../../ipcBridge';
 
 const CAPTURE_STATUS_NOTES = {
-  paused: 'not saved: paused',
+  paused: 'not saved: history off',
   too_large: 'not saved: too large',
   cleared: 'not saved: cleared',
   error: 'not saved: backend unavailable',
@@ -151,7 +151,7 @@ export default function ClipboardTab({
       {/* Paused banner */}
       {paused && (
         <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-[#f5b942] shrink-0">
-          Paused: nothing is being saved.
+          History off: nothing is being saved.
         </div>
       )}
 
@@ -170,8 +170,12 @@ export default function ClipboardTab({
         )}
 
         {!loading && !error && history.length === 0 && (
-          <div className="h-full flex items-center justify-center text-xs text-[#9aa3ad]">
-            <motion.span layout="position">No clipboard history found</motion.span>
+          <div className="h-full flex items-center justify-center text-xs text-[#9aa3ad] text-center px-2">
+            <motion.span layout="position">
+              {paused
+                ? 'History is off. Turn on Save clipboard history to keep text you copy while AURA is open. It stays on this PC.'
+                : 'No clipboard history found'}
+            </motion.span>
           </div>
         )}
 
