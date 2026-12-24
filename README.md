@@ -10,7 +10,7 @@ A Windows desktop AI assistant, built as an engineering project. A Tauri v2 (Rus
 
 - **Dynamic Island UI.** A pill pinned to the top center of the primary monitor. It shows backend status (ready, degraded, restarting, failed). `Ctrl+Shift+A` or the tray icon expands it. `Esc` or the close button collapses it. It also collapses when you click another window. While collapsed it is click-through, and a manual collapse restores focus to the window you were in.
 - **Chat.** Prompts stream token by token over a WebSocket to Ollama.
-- **Clipboard.** When you expand the island, the current clipboard text is read, classified (text, code, JSON, URL) and offered as action chips (summarize, explain, and so on). History is stored in SQLite (WAL mode) with Pause, Clear, a retention window and a size cap.
+- **Clipboard.** When you expand the island, the current clipboard text is read, classified (text, code, JSON, URL) and offered as action chips (summarize, explain, and so on). History is off until you turn on "Save clipboard history". Once on, it is stored in SQLite (WAL mode) with Clear, a retention window and a size cap.
 - **Stats.** CPU, RAM and disk usage from `psutil`.
 - **Controls.** An optional "Voice replies" toggle (off by default) that uses the browser's speech synthesis restricted to local voices, and a Quit button.
 - **Backend reliability.** A Rust supervisor starts the Python backend, waits for health, restarts it with exponential backoff, stops after a run of failed starts, refuses to start if port 8000 is taken, and uses a Windows Job Object so child processes die with the app (verified by hand in a dev build). `GET /api/health` reports Ollama, speech-to-text and database state.
@@ -50,7 +50,7 @@ AURA's own processes (the desktop shell and the Python backend) connect only to 
 
 - Clipboard text is only read when the island is expanded. There is no background polling.
 - History is stored in plaintext in `%LOCALAPPDATA%\AURA HUD\clipboard.db`, protected only by your Windows user profile. There is no encryption at rest.
-- Pause stops saving. Clear deletes rows and scrubs the freed space, and tests confirm the text is absent from the database and write-ahead log files. This cannot guarantee removal from SSD remnants, backups or Windows file history.
+- With "Save clipboard history" off, nothing is saved. Clear deletes rows and scrubs the freed space, and tests confirm the text is absent from the database and write-ahead log files. This cannot guarantee removal from SSD remnants, backups or Windows file history.
 - Defaults (starting values, not tuned): entries older than 30 days are deleted, and text over 10,000 characters is skipped, not truncated.
 - Logs are structured JSON with a request ID per request. Tests assert that clipboard text, query strings and tokens never reach the logs.
 
@@ -86,7 +86,6 @@ CI runs lint, backend tests, the UI build, `cargo clippy` and `cargo test` on ev
 - **Not packaged.** There is no installer or release yet. The PyInstaller recipe (`aura-backend.spec`) is not verified end to end.
 - **Ollama is separate.** It must be installed and running, with the model pulled.
 - **Voice input is not in the UI yet.** The backend supports streaming speech-to-text, but the Island has no microphone control. Speech input would use the Windows default input device.
-- **Clipboard capture is on by default.** An opt-in default is planned.
 - **The model is small.** The default 1B model can state invented facts and ignores length instructions. Replies are stateless, with no conversation memory. The intent label returned by `/api/agent/query` does not trigger any tools.
 - **Fixed port and hotkey.** Port 8000 and `Ctrl+Shift+A` are not configurable.
 - **Windows only.**
