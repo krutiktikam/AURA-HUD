@@ -104,6 +104,8 @@ class Settings(BaseSettings):
     
     # Clipboard Settings
     CLIPBOARD_DB_PATH: Optional[str] = None
+    # privacy by default: capture is opt-in; an explicit saved setting always wins
+    CLIPBOARD_PAUSED_DEFAULT: bool = True
     # Clipboard privacy limits are starting defaults, not tuned
     CLIPBOARD_MAX_CHARS: int = 10000
     CLIPBOARD_RETENTION_DAYS: int = 30

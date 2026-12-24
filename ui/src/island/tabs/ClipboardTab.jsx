@@ -4,7 +4,7 @@ import { apiFetch } from '../../api';
 import { desktopAPI } from '../../ipcBridge';
 
 const CAPTURE_STATUS_NOTES = {
-  paused: 'not saved: paused',
+  paused: 'not saved: history off',
   too_large: 'not saved: too large',
   cleared: 'not saved: cleared',
   error: 'not saved: backend unavailable',
@@ -151,7 +151,7 @@ export default function ClipboardTab({
       {/* Paused banner */}
       {paused && (
         <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs text-[#f5b942] shrink-0">
-          Paused: nothing is being saved.
+          History off: nothing is being saved.
         </div>
       )}
 
@@ -170,8 +170,12 @@ export default function ClipboardTab({
         )}
 
         {!loading && !error && history.length === 0 && (
-          <div className="h-full flex items-center justify-center text-xs text-[#9aa3ad]">
-            <motion.span layout="position">No clipboard history found</motion.span>
+          <div className="h-full flex items-center justify-center text-xs text-[#9aa3ad] text-center px-2">
+            <motion.span layout="position">
+              {paused
+                ? 'History is off. Turn on Save clipboard history to keep text you copy while AURA is open. It stays on this PC.'
+                : 'No clipboard history found'}
+            </motion.span>
           </div>
         )}
 
@@ -227,22 +231,22 @@ export default function ClipboardTab({
           <button
             type="button"
             role="switch"
-            aria-checked={paused}
-            aria-label="Pause capture"
+            aria-checked={!paused}
+            aria-label="Save clipboard history"
             disabled={isUpdatingPause}
             onClick={handleTogglePause}
             className={`min-h-[44px] px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center space-x-2 shrink-0 ${
-              paused
+              !paused
                 ? 'bg-white/10 text-[#a3e635]'
                 : 'text-[#9aa3ad] hover:text-[#e8ecef] hover:bg-white/5'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full inline-block ${
-                paused ? 'bg-[#a3e635]' : 'bg-[#9aa3ad]'
+                !paused ? 'bg-[#a3e635]' : 'bg-[#9aa3ad]'
               }`}
             />
-            <span>Pause capture</span>
+            <span>Save clipboard history</span>
           </button>
 
           {retentionDays !== null && (
