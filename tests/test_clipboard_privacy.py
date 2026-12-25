@@ -378,3 +378,10 @@ def test_default_applies_when_settings_table_is_missing(
 
     result = get_settings(db_path=legacy_db)
     assert result["paused"] is True
+
+
+def test_shipped_default_is_paused(monkeypatch: pytest.MonkeyPatch):
+    from backend.config import Settings
+
+    monkeypatch.delenv("CLIPBOARD_PAUSED_DEFAULT", raising=False)
+    assert Settings(_env_file=None).CLIPBOARD_PAUSED_DEFAULT is True
