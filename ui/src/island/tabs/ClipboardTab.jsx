@@ -21,7 +21,7 @@ export default function ClipboardTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(true);
   const [retentionDays, setRetentionDays] = useState(null);
   const [settingsError, setSettingsError] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
